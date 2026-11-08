@@ -11283,21 +11283,44 @@ function loadAccounts() {
   // gComptesServeur etait deja charge, mais ne servait qu'a decorer les
   // lignes de la liste locale. Il la complete desormais.
   var srv = (typeof gComptesServeur === "object" && gComptesServeur) || {};
+
+  // Ce que les REGLES liront pour ce compte, et donc ce que l'ecran doit
+  // montrer. Les regles ne connaissent que le document du serveur : une liste
+  // explicite si elle existe, sinon les modules par defaut du role DU SERVEUR.
+  // Afficher autre chose, c'est administrer une fiction — le compte builtin
+  // « Directeur Financier » montrait les modules par defaut de son role alors
+  // que son document pouvait dire tout autre chose, et la case cochee a
+  // l'ecran ne prouvait rien.
+  function _permsDuServeur(v) {
+    if (v.modules && v.modules.length)
+      return { modules: v.modules, financeTabs: v.financeTabs || [] };
+    if (v.perms && v.perms.modules && v.perms.modules.length)
+      return v.perms;
+    return null;   // null : getPerms retombera sur le defaut du role, comme la regle
+  }
+
   for (var k in srv) {
     if (!srv.hasOwnProperty(k)) continue;
-    var deja = false;
-    for (var z = 0; z < all.length; z++) {
-      if (String(all[z].email || "").toLowerCase() === String(k).toLowerCase()) { deja = true; break; }
-    }
-    if (deja) continue;
     var v = srv[k] || {};
+    var pos = -1;
+    for (var z = 0; z < all.length; z++) {
+      if (String(all[z].email || "").toLowerCase() === String(k).toLowerCase()) { pos = z; break; }
+    }
+    if (pos >= 0) {
+      // Le compte existe deja ici : le serveur fait foi sur ce que les regles
+      // appliquent — role et modules. Le reste de l'entree locale est garde,
+      // notamment le mot de passe des comptes builtin en mode local.
+      if (v.role) all[pos].role = v.role;
+      all[pos].perms = _permsDuServeur(v);
+      all[pos].auServeur = true;
+      continue;
+    }
     all.push({
       email: v.email || k,
       nom:   v.nom || String(v.email || k).split("@")[0],
       role:  v.role || "saisie",
-      perms: (v.modules && v.modules.length)
-               ? { modules: v.modules, financeTabs: v.financeTabs || [] }
-               : (v.perms || null),
+      perms: _permsDuServeur(v),
+      auServeur: true,
       distant: true          // present sur le serveur, absent de cet appareil
     });
   }
@@ -12286,8 +12309,8 @@ function saveNotifs(arr) {
 
 // ===== VERSION DE L'APPLICATION =====
 // Incrémentez ce numéro à chaque mise à jour pour notifier les utilisateurs
-var APP_VERSION = "2026.11.4";
-var APP_VERSION_NOTES = "Les comptes créés depuis un autre appareil apparaissent enfin dans Administration, et les modules accordés sont réellement lus par les règles.";
+var APP_VERSION = "2026.11.5";
+var APP_VERSION_NOTES = "La fiche d’un compte montre désormais les autorisations du serveur — celles que les règles appliquent vraiment.";
 
 function checkAppUpdate() {
   try {
