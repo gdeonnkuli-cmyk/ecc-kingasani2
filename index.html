@@ -12306,7 +12306,7 @@ function saveNotifs(arr) {
 
 // ===== VERSION DE L'APPLICATION =====
 // Incrémentez ce numéro à chaque mise à jour pour notifier les utilisateurs
-var APP_VERSION = "2026.12.3";
+var APP_VERSION = "2026.12.4";
 var APP_VERSION_NOTES = "Les comptes créés depuis un autre appareil apparaissent enfin dans Administration, et les modules accordés sont réellement lus par les règles.";
 
 function checkAppUpdate() {
@@ -29867,7 +29867,7 @@ function printHistoriqueSeminaire() {
 
   // Cumul progressif
   var cumCDF=0, cumUSD=0;
-  var totRecCDF=0, totRecUSD=0, totDepCDF=0, totDepUSD=0;
+  var totRecCDF=0, totRecUSD=0, totDepCDF=0, totDepUSD=0, totEqCDF=0;
   var lignesHtml = "";
   sessions.forEach(function(s){
     var soldeSession = (s.recCDF||0)-(s.depCDF||0);
@@ -29876,6 +29876,8 @@ function printHistoriqueSeminaire() {
     cumUSD += soldeSessionUSD;
     totRecCDF += s.recCDF||0; totRecUSD += s.recUSD||0;
     totDepCDF += s.depCDF||0; totDepUSD += s.depUSD||0;
+    // Contre-valeur au taux fige de la session, jamais au taux du jour.
+    totEqCDF += soldeSession + soldeSessionUSD * tauxDe(s, s.date);
     lignesHtml += "<tr>";
     lignesHtml += "<td>"+s.date+"</td>";
     lignesHtml += "<td>"+escH(s.titre||"")+"</td>";
@@ -29886,6 +29888,10 @@ function printHistoriqueSeminaire() {
     lignesHtml += "<td class='pct'>"+fmt(s.depCDF||0)+"</td>";
     lignesHtml += "<td class='pct' style='color:"+(soldeSession>=0?"#1e7d52":"#c0392b")+"'>"+fmt(Math.round(soldeSession))+"</td>";
     if(avecCumul) lignesHtml += "<td class='pct' style='font-weight:700'>"+fmt(Math.round(cumCDF))+"</td>";
+    lignesHtml += "<td class='pct usd'>"+fmt(s.recUSD||0)+"</td>";
+    lignesHtml += "<td class='pct usd'>"+fmt(s.depUSD||0)+"</td>";
+    lignesHtml += "<td class='pct usd' style='color:"+(soldeSessionUSD>=0?"#1e7d52":"#c0392b")+"'>"+fmt(soldeSessionUSD)+"</td>";
+    if(avecCumul) lignesHtml += "<td class='pct usd' style='font-weight:700'>"+fmt(cumUSD)+"</td>";
     lignesHtml += "</tr>";
   });
 
@@ -29903,7 +29909,7 @@ function printHistoriqueSeminaire() {
   h += "hr.sep{border:none;border-top:2px solid #111;margin:5px 0 8px}";
   h += ".titre{text-align:center;font-size:12px;font-weight:900;text-transform:uppercase;margin-bottom:8px}";
   h += ".periode{text-align:center;font-size:10px;color:#555;margin-bottom:12px}";
-  h += ".kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}";
+  h += ".kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:12px}";
   h += ".kpi{background:#eef4fb;border-radius:5px;padding:6px;text-align:center}";
   h += ".kpi .l{font-size:8px;color:#6b88a4;text-transform:uppercase}";
   h += ".kpi .v{font-size:12px;font-weight:800;color:#003F8E;font-family:monospace}";
@@ -29911,6 +29917,9 @@ function printHistoriqueSeminaire() {
   h += "th{background:#003F8E;color:#fff;padding:5px 6px;text-align:left}";
   h += "td{padding:4px 6px;border-bottom:1px solid #eef2f6}";
   h += ".pct{text-align:right;font-family:monospace}";
+  h += "td.usd{background:#f6f9fc}";
+  h += "tr.tot td{font-weight:800;border-top:2px solid #003F8E;background:#eef4fb}";
+  h += ".eq{text-align:center;font-size:10px;color:#33506e;margin-top:6px}";
   h += ".solde-final{background:#003F8E;color:#fff;padding:10px 14px;border-radius:6px;text-align:center;margin-top:10px}";
   h += ".solde-final .v{font-size:18px;font-weight:900;font-family:monospace}";
   h += "@media print{body{padding:7mm}.no-print{display:none}@page{margin:8mm;size:A4 landscape}}";
@@ -29931,12 +29940,18 @@ function printHistoriqueSeminaire() {
   h += "<div class='kpi'><div class='l'>Total Recettes</div><div class='v'>"+fmt(Math.round(totRecCDF))+" FC</div></div>";
   h += "<div class='kpi'><div class='l'>Total Dépenses</div><div class='v'>"+fmt(Math.round(totDepCDF))+" FC</div></div>";
   h += "<div class='kpi'><div class='l'>Solde net FC</div><div class='v' style='color:"+(soldeGlobal>=0?"#1e7d52":"#c0392b")+"'>"+fmt(Math.round(soldeGlobal))+"</div></div>";
-  h += "<div class='kpi'><div class='l'>Solde net USD</div><div class='v'>"+fmt(soldeGlobalUSD)+" $</div></div>";
+  h += "<div class='kpi'><div class='l'>Total Recettes USD</div><div class='v'>"+fmt(totRecUSD)+" $</div></div>";
+  h += "<div class='kpi'><div class='l'>Total Dépenses USD</div><div class='v'>"+fmt(totDepUSD)+" $</div></div>";
+  h += "<div class='kpi'><div class='l'>Solde net USD</div><div class='v' style='color:"+(soldeGlobalUSD>=0?"#1e7d52":"#c0392b")+"'>"+fmt(soldeGlobalUSD)+" $</div></div>";
   h += "</div>";
 
   h += "<table>";
-  h += "<tr><th>Date</th><th>Intitulé</th><th>Lieu</th><th>Responsable</th><th class='pct'>Participants</th><th class='pct'>Recettes FC</th><th class='pct'>Dépenses FC</th><th class='pct'>Solde session</th>"+(avecCumul?"<th class='pct'>Solde cumulé</th>":"")+"</tr>";
+  h += "<tr><th>Date</th><th>Intitulé</th><th>Lieu</th><th>Responsable</th><th class='pct'>Particip.</th><th class='pct'>Recettes FC</th><th class='pct'>Dépenses FC</th><th class='pct'>Solde FC</th>"+(avecCumul?"<th class='pct'>Cumul FC</th>":"")
+     + "<th class='pct'>Recettes $</th><th class='pct'>Dépenses $</th><th class='pct'>Solde $</th>"+(avecCumul?"<th class='pct'>Cumul $</th>":"")+"</tr>";
   h += lignesHtml;
+  h += "<tr class='tot'><td colspan='5'>TOTAL PÉRIODE</td>"
+     + "<td class='pct'>"+fmt(Math.round(totRecCDF))+"</td><td class='pct'>"+fmt(Math.round(totDepCDF))+"</td><td class='pct'>"+fmt(Math.round(soldeGlobal))+"</td>"+(avecCumul?"<td></td>":"")
+     + "<td class='pct'>"+fmt(totRecUSD)+"</td><td class='pct'>"+fmt(totDepUSD)+"</td><td class='pct'>"+fmt(soldeGlobalUSD)+"</td>"+(avecCumul?"<td></td>":"")+"</tr>";
   h += "</table>";
 
   if(avecCumul){
@@ -29944,6 +29959,7 @@ function printHistoriqueSeminaire() {
   } else {
     h += "<div class='solde-final'>RÉSULTAT DE LA PÉRIODE (recettes − dépenses) : <span class='v'>"+fmt(Math.round(soldeGlobal))+" FC</span>"+(soldeGlobalUSD?" &nbsp;+&nbsp; "+fmt(soldeGlobalUSD)+" USD":"")+"</div>";
   }
+  h += "<div class='eq'>Équivalent total en CDF : <b>"+fmt(Math.round(totEqCDF))+" FC</b> — chaque session convertie au taux de son enregistrement.</div>";
 
   h += "<div style='margin-top:14px;font-size:8px;color:#999;text-align:center'>Généré le "+new Date().toLocaleDateString("fr-FR")+" — ECC / 13ème CBFC Kingasani 2</div>";
   h += "<div class='no-print' style='margin-top:16px;text-align:center'><button onclick='window.print()' style='background:#003F8E;color:#fff;border:none;border-radius:7px;padding:9px 22px;font-size:12px;font-weight:700;cursor:pointer'>🖨️ Imprimer / PDF</button></div>";
@@ -29965,22 +29981,36 @@ function exportHistoriqueSeminaireXLSX() {
 
   if(!sessions.length){ showToast("Aucune session dans cette période"+(sel.activite?" pour « "+sel.activite+" »":"")+".","warn"); return; }
 
-  var cumCDF=0, tRecCDF=0, tRecUSD=0, tDepCDF=0, tDepUSD=0;
-  var entete = ["Date","Intitulé","Lieu","Responsable","Participants","Orateurs","Recettes CDF","Recettes USD","Dépenses CDF","Dépenses USD","Solde session"];
-  if(avecCumul) entete.push("Solde cumulé");
+  var cumCDF=0, cumUSD=0, tRecCDF=0, tRecUSD=0, tDepCDF=0, tDepUSD=0, tEq=0;
+  var entete = ["Date","Intitulé","Lieu","Responsable","Participants","Orateurs","Recettes CDF","Dépenses CDF","Solde CDF"];
+  if(avecCumul) entete.push("Cumul CDF");
+  entete = entete.concat(["Recettes USD","Dépenses USD","Solde USD"]);
+  if(avecCumul) entete.push("Cumul USD");
+  entete = entete.concat(["Taux","Équivalent CDF"]);
   var rows = [entete];
   sessions.forEach(function(s){
     var solde = (s.recCDF||0)-(s.depCDF||0);
-    cumCDF += solde;
+    var soldeU = (s.recUSD||0)-(s.depUSD||0);
+    var tx = tauxDe(s, s.date);
+    var eq = solde + soldeU * tx;
+    cumCDF += solde; cumUSD += soldeU; tEq += eq;
     tRecCDF += s.recCDF||0; tRecUSD += s.recUSD||0;
     tDepCDF += s.depCDF||0; tDepUSD += s.depUSD||0;
     var l = [s.date, s.titre||"", s.lieu||"", s.resp||"", s.participants||0, s.orateurs||0,
-      s.recCDF||0, s.recUSD||0, s.depCDF||0, s.depUSD||0, Math.round(solde)];
+      s.recCDF||0, s.depCDF||0, Math.round(solde)];
     if(avecCumul) l.push(Math.round(cumCDF));
+    l = l.concat([s.recUSD||0, s.depUSD||0, Math.round(soldeU*100)/100]);
+    if(avecCumul) l.push(Math.round(cumUSD*100)/100);
+    l = l.concat([tx, Math.round(eq)]);
     rows.push(l);
   });
   rows.push([]);
-  rows.push(["TOTAL PÉRIODE","","","","","", tRecCDF, tRecUSD, tDepCDF, tDepUSD, Math.round(tRecCDF - tDepCDF)]);
+  var tot = ["TOTAL PÉRIODE","","","","","", tRecCDF, tDepCDF, Math.round(tRecCDF - tDepCDF)];
+  if(avecCumul) tot.push("");
+  tot = tot.concat([tRecUSD, tDepUSD, Math.round((tRecUSD - tDepUSD)*100)/100]);
+  if(avecCumul) tot.push("");
+  tot = tot.concat(["", Math.round(tEq)]);
+  rows.push(tot);
 
   var wb = XLSX.utils.book_new();
   var ws = XLSX.utils.aoa_to_sheet(rows);
