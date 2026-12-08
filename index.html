@@ -6833,6 +6833,19 @@ function _chargerHistoriqueComplet(cb) {
     if(cb) cb(gHistCache);
     return;
   }
+  // Les regles n'ouvrent « historique » qu'aux modules Finances et Social.
+  // Un compte sans l'un ni l'autre (seminaire, annonces, projets...) se
+  // faisait refuser cette lecture a chaque ouverture, et le bandeau rouge
+  // « Firebase a refuse » lui laissait croire que l'application etait
+  // cassee. Il n'a pas a lire les cultes : on ne demande rien au serveur.
+  if(gCurrentUser && gCurrentUser.role !== "admin"
+     && !hasModule("finances") && !hasModule("social")){
+    gHistSource = {mode:"local", read:0, sansSavedAt:0, erreur:"hors module"};
+    if(!gHistCache || gHistCache.length===0) gHistCache = getHistLocal();
+    gHistCharge = true;
+    if(cb) cb(gHistCache);
+    return;
+  }
   // Lecture SANS orderBy : dans Firestore, un orderBy("savedAt") exclut
   // silencieusement tout document dépourvu de ce champ. Les cultes enregistrés
   // hors ligne, importés, ou écrits par une version antérieure n'ont pas de
@@ -6859,7 +6872,12 @@ function _chargerHistoriqueComplet(cb) {
     })
     .catch(function(e){
       gHistSource = {mode:"local", read:0, sansSavedAt:0, erreur:(e&&e.message)||"lecture refusée"};
-      if(typeof showSyncError === "function") showSyncError(e, "lecture de l'historique");
+      // Un refus pour un compte sans module Finances n'est pas une panne : la
+      // page et les regles divergent sur ses modules, le serveur a raison.
+      var _refusAttendu = e && e.code === "permission-denied"
+        && gCurrentUser && gCurrentUser.role !== "admin" && !hasModule("finances");
+      if(_refusAttendu){ if(window.console) console.warn("historique hors droits :", e.message); }
+      else if(typeof showSyncError === "function") showSyncError(e, "lecture de l'historique");
       if(!gHistCache || gHistCache.length===0) gHistCache = getHistLocal();
       // Un refus ne vaut pas un cache a jour : la prochaine demande reessaiera.
       gHistCharge = false;
@@ -12286,7 +12304,7 @@ function saveNotifs(arr) {
 
 // ===== VERSION DE L'APPLICATION =====
 // Incrémentez ce numéro à chaque mise à jour pour notifier les utilisateurs
-var APP_VERSION = "2026.12.1";
+var APP_VERSION = "2026.12.2";
 var APP_VERSION_NOTES = "Les comptes créés depuis un autre appareil apparaissent enfin dans Administration, et les modules accordés sont réellement lus par les règles.";
 
 function checkAppUpdate() {
