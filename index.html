@@ -3239,7 +3239,9 @@ body.dark-mode .cnt-ecart.ko{background:rgba(255,107,107,.13);border-color:rgba(
         <div class="form-grid">
           <div class="fg"><label>Date début</label><input type="date" id="sem-exp-debut"></div>
           <div class="fg"><label>Date fin</label><input type="date" id="sem-exp-fin"></div>
+          <div class="fg"><label>Activité</label><select id="sem-exp-activite"><option value="">Toutes les activités</option></select></div>
         </div>
+        <label style="display:flex;align-items:center;gap:7px;margin-top:8px;font-size:.78rem;cursor:pointer"><input type="checkbox" id="sem-exp-cumul" style="width:auto"> Afficher le solde cumulé</label>
         <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px">
           <button class="btn btn-g" onclick="printHistoriqueSeminaire()">🖨️ Imprimer PDF</button>
           <button class="btn btn-o" onclick="exportHistoriqueSeminaireXLSX()">📊 Export Excel</button>
@@ -12304,7 +12306,7 @@ function saveNotifs(arr) {
 
 // ===== VERSION DE L'APPLICATION =====
 // Incrémentez ce numéro à chaque mise à jour pour notifier les utilisateurs
-var APP_VERSION = "2026.12.2";
+var APP_VERSION = "2026.12.3";
 var APP_VERSION_NOTES = "Les comptes créés depuis un autre appareil apparaissent enfin dans Administration, et les modules accordés sont réellement lus par les règles.";
 
 function checkAppUpdate() {
@@ -16885,6 +16887,7 @@ function showTabSem(name) {
   if(name==="export"){
     var d1=document.getElementById("sem-exp-debut"); if(d1&&!d1.value){ var now=new Date(); d1.value=now.getFullYear()+"-01-01"; }
     var d2=document.getElementById("sem-exp-fin"); if(d2&&!d2.value) d2.value=getTodayStr();
+    _semRemplirActivites();
   }
 }
 
@@ -29795,17 +29798,69 @@ function initDarkMode() {
 // == HISTORIQUE SÉMINAIRE — IMPRESSION PAR PÉRIODE ==
 // ================================================
 
-function printHistoriqueSeminaire() {
+// ── Filtres de l'export : activité et solde cumulé ────────────────────────
+// Une « activité » est l'intitulé d'une session (Séminaire des jeunes,
+// Retraite des femmes...). On compare sans tenir compte des majuscules ni
+// des espaces en trop : deux saisies du même intitulé restent une activité.
+function _semCleActivite(t) { return String(t || "").replace(/\s+/g, " ").trim().toLowerCase(); }
+
+function _semRemplirActivites() {
+  var sel = document.getElementById("sem-exp-activite");
+  if (!sel) return;
+  var courant = sel.value;
+  var vus = {}, liste = [];
+  var ss = (SEMDB && SEMDB.sessions) || [];
+  for (var i = 0; i < ss.length; i++) {
+    var lib = String(ss[i].titre || "").replace(/\s+/g, " ").trim();
+    var k = _semCleActivite(lib);
+    if (!k || vus[k]) continue;
+    vus[k] = true; liste.push(lib);
+  }
+  liste.sort(function(a, b){ return a.localeCompare(b, "fr"); });
+  // Options créées une à une : un intitulé avec apostrophe (« Retraite
+  // d'hommes ») casserait un attribut écrit à la main.
+  sel.innerHTML = "";
+  var o0 = document.createElement("option");
+  o0.value = ""; o0.textContent = "Toutes les activités";
+  sel.appendChild(o0);
+  for (var j = 0; j < liste.length; j++) {
+    var o = document.createElement("option");
+    o.value = _semCleActivite(liste[j]);
+    o.textContent = liste[j];
+    sel.appendChild(o);
+  }
+  sel.value = courant;
+  if (sel.value !== courant) sel.value = "";
+}
+
+// Sessions de la période, filtrées par activité, triées par date.
+// Renvoie aussi le libellé de l'activité pour les titres des documents.
+function _semSelectionExport() {
   var debut = (document.getElementById("sem-exp-debut")||{}).value;
   var fin   = (document.getElementById("sem-exp-fin")||{}).value;
+  var selA  = document.getElementById("sem-exp-activite");
+  var cle   = selA ? selA.value : "";
+  var lib   = (selA && cle && selA.selectedIndex >= 0) ? selA.options[selA.selectedIndex].text : "";
+  var cumul = !!((document.getElementById("sem-exp-cumul")||{}).checked);
+  var sessions = [];
+  if (debut && fin) {
+    sessions = ((SEMDB && SEMDB.sessions) || []).filter(function(s){
+      if (!(s.date >= debut && s.date <= fin)) return false;
+      return !cle || _semCleActivite(s.titre) === cle;
+    }).sort(function(a, b){ return String(a.date||"").localeCompare(String(b.date||"")); });
+  }
+  return { debut: debut, fin: fin, activite: lib, cumul: cumul, sessions: sessions };
+}
+
+function printHistoriqueSeminaire() {
+  var sel   = _semSelectionExport();
+  var debut = sel.debut, fin = sel.fin, avecCumul = sel.cumul;
   var info  = document.getElementById("sem-exp-info");
   if(!debut || !fin){ if(info) info.textContent="Sélectionnez une date début et fin."; return; }
 
-  var sessions = (SEMDB&&SEMDB.sessions||[]).filter(function(s){
-    return s.date>=debut && s.date<=fin;
-  }).sort(function(a,b){ return a.date.localeCompare(b.date); });
+  var sessions = sel.sessions;
 
-  if(!sessions.length){ if(info) info.textContent="Aucune session dans cette période."; return; }
+  if(!sessions.length){ if(info) info.textContent="Aucune session dans cette période"+(sel.activite?" pour « "+sel.activite+" »":"")+"."; return; }
   if(info) info.textContent=sessions.length+" session(s) trouvée(s).";
 
   var savedLogo=""; try { savedLogo=getSceau(); } catch(e){}
@@ -29830,7 +29885,7 @@ function printHistoriqueSeminaire() {
     lignesHtml += "<td class='pct'>"+fmt(s.recCDF||0)+"</td>";
     lignesHtml += "<td class='pct'>"+fmt(s.depCDF||0)+"</td>";
     lignesHtml += "<td class='pct' style='color:"+(soldeSession>=0?"#1e7d52":"#c0392b")+"'>"+fmt(Math.round(soldeSession))+"</td>";
-    lignesHtml += "<td class='pct' style='font-weight:700'>"+fmt(Math.round(cumCDF))+"</td>";
+    if(avecCumul) lignesHtml += "<td class='pct' style='font-weight:700'>"+fmt(Math.round(cumCDF))+"</td>";
     lignesHtml += "</tr>";
   });
 
@@ -29869,7 +29924,7 @@ function printHistoriqueSeminaire() {
   h += "</div>";
   h += "<div class='ent-sub'>DISTRICT DE KINGASANI — EGLISE LOCALE DE KINGASANI 2</div>";
   h += "<hr class='sep'>";
-  h += "<div class='titre'>Historique des Séminaires</div>";
+  h += "<div class='titre'>"+(sel.activite ? "Situation — "+escH(sel.activite) : "Historique des Séminaires")+"</div>";
   h += "<div class='periode'>Période du "+debut+" au "+fin+" &nbsp;·&nbsp; "+sessions.length+" session(s)</div>";
 
   h += "<div class='kpis'>";
@@ -29880,11 +29935,15 @@ function printHistoriqueSeminaire() {
   h += "</div>";
 
   h += "<table>";
-  h += "<tr><th>Date</th><th>Intitulé</th><th>Lieu</th><th>Responsable</th><th class='pct'>Participants</th><th class='pct'>Recettes FC</th><th class='pct'>Dépenses FC</th><th class='pct'>Solde session</th><th class='pct'>Solde cumulé</th></tr>";
+  h += "<tr><th>Date</th><th>Intitulé</th><th>Lieu</th><th>Responsable</th><th class='pct'>Participants</th><th class='pct'>Recettes FC</th><th class='pct'>Dépenses FC</th><th class='pct'>Solde session</th>"+(avecCumul?"<th class='pct'>Solde cumulé</th>":"")+"</tr>";
   h += lignesHtml;
   h += "</table>";
 
-  h += "<div class='solde-final'>SOLDE CUMULÉ DE LA PÉRIODE : <span class='v'>"+fmt(Math.round(cumCDF))+" FC</span>"+(cumUSD?" &nbsp;+&nbsp; "+fmt(cumUSD)+" USD":"")+"</div>";
+  if(avecCumul){
+    h += "<div class='solde-final'>SOLDE CUMULÉ DE LA PÉRIODE : <span class='v'>"+fmt(Math.round(cumCDF))+" FC</span>"+(cumUSD?" &nbsp;+&nbsp; "+fmt(cumUSD)+" USD":"")+"</div>";
+  } else {
+    h += "<div class='solde-final'>RÉSULTAT DE LA PÉRIODE (recettes − dépenses) : <span class='v'>"+fmt(Math.round(soldeGlobal))+" FC</span>"+(soldeGlobalUSD?" &nbsp;+&nbsp; "+fmt(soldeGlobalUSD)+" USD":"")+"</div>";
+  }
 
   h += "<div style='margin-top:14px;font-size:8px;color:#999;text-align:center'>Généré le "+new Date().toLocaleDateString("fr-FR")+" — ECC / 13ème CBFC Kingasani 2</div>";
   h += "<div class='no-print' style='margin-top:16px;text-align:center'><button onclick='window.print()' style='background:#003F8E;color:#fff;border:none;border-radius:7px;padding:9px 22px;font-size:12px;font-weight:700;cursor:pointer'>🖨️ Imprimer / PDF</button></div>";
@@ -29898,29 +29957,36 @@ function printHistoriqueSeminaire() {
 
 function exportHistoriqueSeminaireXLSX() {
   if(typeof XLSX==="undefined"){ showToast("SheetJS non chargé.","err"); return; }
-  var debut = (document.getElementById("sem-exp-debut")||{}).value;
-  var fin   = (document.getElementById("sem-exp-fin")||{}).value;
+  var sel   = _semSelectionExport();
+  var debut = sel.debut, fin = sel.fin, avecCumul = sel.cumul;
   if(!debut || !fin){ showToast("Sélectionnez une plage de dates.","err"); return; }
 
-  var sessions = (SEMDB&&SEMDB.sessions||[]).filter(function(s){
-    return s.date>=debut && s.date<=fin;
-  }).sort(function(a,b){ return a.date.localeCompare(b.date); });
+  var sessions = sel.sessions;
 
-  if(!sessions.length){ showToast("Aucune session dans cette période.","warn"); return; }
+  if(!sessions.length){ showToast("Aucune session dans cette période"+(sel.activite?" pour « "+sel.activite+" »":"")+".","warn"); return; }
 
-  var cumCDF=0;
-  var rows = [["Date","Intitulé","Lieu","Responsable","Participants","Orateurs","Recettes CDF","Recettes USD","Dépenses CDF","Dépenses USD","Solde session","Solde cumulé"]];
+  var cumCDF=0, tRecCDF=0, tRecUSD=0, tDepCDF=0, tDepUSD=0;
+  var entete = ["Date","Intitulé","Lieu","Responsable","Participants","Orateurs","Recettes CDF","Recettes USD","Dépenses CDF","Dépenses USD","Solde session"];
+  if(avecCumul) entete.push("Solde cumulé");
+  var rows = [entete];
   sessions.forEach(function(s){
     var solde = (s.recCDF||0)-(s.depCDF||0);
     cumCDF += solde;
-    rows.push([s.date, s.titre||"", s.lieu||"", s.resp||"", s.participants||0, s.orateurs||0,
-      s.recCDF||0, s.recUSD||0, s.depCDF||0, s.depUSD||0, Math.round(solde), Math.round(cumCDF)]);
+    tRecCDF += s.recCDF||0; tRecUSD += s.recUSD||0;
+    tDepCDF += s.depCDF||0; tDepUSD += s.depUSD||0;
+    var l = [s.date, s.titre||"", s.lieu||"", s.resp||"", s.participants||0, s.orateurs||0,
+      s.recCDF||0, s.recUSD||0, s.depCDF||0, s.depUSD||0, Math.round(solde)];
+    if(avecCumul) l.push(Math.round(cumCDF));
+    rows.push(l);
   });
+  rows.push([]);
+  rows.push(["TOTAL PÉRIODE","","","","","", tRecCDF, tRecUSD, tDepCDF, tDepUSD, Math.round(tRecCDF - tDepCDF)]);
 
   var wb = XLSX.utils.book_new();
   var ws = XLSX.utils.aoa_to_sheet(rows);
   XLSX.utils.book_append_sheet(wb, ws, "Historique Séminaires");
-  var fname = "Seminaires_"+debut+"_au_"+fin+".xlsx";
+  var suffixe = sel.activite ? "_" + sel.activite.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") : "";
+  var fname = "Seminaires"+suffixe+"_"+debut+"_au_"+fin+".xlsx";
   XLSX.writeFile(wb, fname);
   showToast("Excel généré : "+fname,"ok");
   logAudit("EXPORT","Seminaire","Excel historique "+debut+" au "+fin);
