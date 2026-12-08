@@ -12286,7 +12286,7 @@ function saveNotifs(arr) {
 
 // ===== VERSION DE L'APPLICATION =====
 // Incrémentez ce numéro à chaque mise à jour pour notifier les utilisateurs
-var APP_VERSION = "2026.11.4";
+var APP_VERSION = "2026.12.1";
 var APP_VERSION_NOTES = "Les comptes créés depuis un autre appareil apparaissent enfin dans Administration, et les modules accordés sont réellement lus par les règles.";
 
 function checkAppUpdate() {
@@ -15830,14 +15830,32 @@ function _motifDesactivation(ac) {
 // ouvert. On lit d'abord par identifiant, la requête ne sert que de repli.
 function _lireCompteServeur(email, cb) {
   if (!gDb) { cb(null); return; }
-  gDb.collection("accounts").doc(email).get()
-    .then(function(doc){
-      if (doc.exists) { cb(doc.data() || {}); return; }
-      gDb.collection("accounts").where("email","==",email).limit(1).get()
-        .then(function(snap){ cb(snap.empty ? null : (snap.docs[0].data() || {})); })
-        .catch(function(){ cb(null); });
-    })
-    .catch(function(){ cb(null); });
+  var ref = gDb.collection("accounts").doc(email);
+  function suite(doc, duCache) {
+    if (doc && doc.exists) {
+      var d = doc.data() || {};
+      d._lectureCache = !!duCache;
+      cb(d); return;
+    }
+    gDb.collection("accounts").where("email","==",email).limit(1).get()
+      .then(function(snap){
+        if (snap.empty) { cb(null); return; }
+        var d2 = snap.docs[0].data() || {};
+        d2._lectureCache = !!(snap.metadata && snap.metadata.fromCache);
+        cb(d2);
+      })
+      .catch(function(){ cb(null); });
+  }
+  // Serveur d'abord : une reactivation doit etre vue tout de suite. Le
+  // cache (enablePersistence) gardait l'ancienne fiche, et le telephone
+  // refermait le compte que l'administrateur venait de rouvrir.
+  ref.get({ source: "server" })
+    .then(function(doc){ suite(doc, false); })
+    .catch(function(){
+      ref.get().then(function(doc){
+        suite(doc, !!(doc.metadata && doc.metadata.fromCache));
+      }).catch(function(){ cb(null); });
+    });
 }
 
 // Horodate l'ouverture. Le champ email est toujours réécrit : c'est lui qui
@@ -15859,6 +15877,8 @@ function _fermerPourInactivite(email, jours) {
 
 // Verdict unique, partagé par les deux chemins de connexion. Renvoie true si
 // l'accès est accordé ; sinon il a déjà expliqué et déconnecté.
+// Une fiche lue dans le cache (ac._lectureCache) peut dater d'avant une
+// reactivation : elle ne doit jamais refermer le compte.
 function _accesAutorise(email, ac, refus) {
   function bloquer(msg) {
     if (typeof refus === "function") refus(msg);
@@ -15870,11 +15890,21 @@ function _accesAutorise(email, ac, refus) {
   }
   if (_estAdminCompte(email, ac)) { _marquerOuverture(email); return true; }
 
-  if (ac && ac.disabled === true) return bloquer(_motifDesactivation(ac));
+  if (ac && ac.disabled === true) {
+    if (ac._lectureCache) {
+      return bloquer("Connexion au serveur impossible pour v\u00e9rifier votre compte. "
+        + "V\u00e9rifiez votre r\u00e9seau et r\u00e9essayez.");
+    }
+    return bloquer(_motifDesactivation(ac));
+  }
 
   var jours = _joursDepuis(ac && ac.lastLogin);
   if (jours === null) { _marquerOuverture(email); return true; }   // première fois : on pose la date
   if (jours >= INACTIVITE_JOURS) {
+    if (ac && ac._lectureCache) {
+      return bloquer("Connexion au serveur impossible pour v\u00e9rifier votre compte. "
+        + "V\u00e9rifiez votre r\u00e9seau et r\u00e9essayez.");
+    }
     _fermerPourInactivite(email, jours);
     return bloquer("Votre compte s'est ferm\u00e9 apr\u00e8s " + jours
       + " jours sans ouverture de l'application (limite : " + INACTIVITE_JOURS
