@@ -6566,13 +6566,18 @@ function runValidation() {
       + ". Pour enregistrer ce culte, un administrateur doit d'abord rouvrir le mois (Administration).");
   }
   if(!resp)errors.push("Le responsable est obligatoire.");
-  if(effCF===0&&effCL===0)errors.push("Effectif CF ou CL requis.");
-  if(rTotal===0)errors.push("Aucune recette saisie.");
+  // Une journee sans recette mais avec des depenses est une piece de decaissement
+  // valable : elle est financee par le solde reporte. Le controle de tresorerie
+  // plus bas bloque si les depenses depassent le disponible (reporte + recettes).
+  var _decaissementSeul = (rTotal===0 && dTotal>0);
+  if(effCF===0&&effCL===0&&!_decaissementSeul)errors.push("Effectif CF ou CL requis.");
+  if(rTotal===0&&dTotal===0)errors.push("Aucune recette ni d\u00e9pense saisie.");
+  if(_decaissementSeul)warnings.push("Aucune recette ce jour : pi\u00e8ce de d\u00e9caissement financ\u00e9e par le solde report\u00e9.");
   if(date){var diff=Math.abs(new Date()-new Date(date))/864e5;if(diff>14)warnings.push("Date il y a plus de 14 jours.");}
   // Avertir si aucune dépense saisie mais des recettes existent (injection distribution oubliée)
   if(rTotal>0 && dTotal===0) warnings.push("Aucune depense saisie. Avez-vous injecte les depenses depuis la Distribution ?");
-  if(cf.cdf===0&&cf.usd===0)warnings.push("Aucune recette CF.");
-  if(cl.cdf===0&&cl.usd===0)warnings.push("Aucune recette CL.");
+  if(rTotal>0&&cf.cdf===0&&cf.usd===0)warnings.push("Aucune recette CF.");
+  if(rTotal>0&&cl.cdf===0&&cl.usd===0)warnings.push("Aucune recette CL.");
   // Le taux de l'en-tete est fige dans la piece : s'il ne correspond pas au
   // bareme a la date du culte, c'est la contre-valeur de toute la journee qui
   // part de travers. On signale, sans corriger : seul l'administrateur
