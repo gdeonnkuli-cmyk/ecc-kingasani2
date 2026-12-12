@@ -2500,6 +2500,11 @@ body.dark-mode .cnt-ecart.ko{background:rgba(255,107,107,.13);border-color:rgba(
             <input type="date" id="print-date-fin" style="font-size:.82rem">
           </div>
         </div>
+        <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:10px;font-size:.76rem;color:#003F8E">
+          <label style="display:flex;align-items:center;gap:7px;cursor:pointer"><input type="checkbox" id="print-masquer-vides" checked> Masquer les lignes non renseignées (sans montant)</label>
+          <label style="display:flex;align-items:center;gap:7px;cursor:pointer"><input type="checkbox" id="print-afficher-soldes" checked> Afficher le solde reporté, le solde de la période et le solde final</label>
+          <div style="font-size:.68rem;color:#6b88a4">Une seule date saisie = impression d'une journée.</div>
+        </div>
         <div style="display:flex;gap:7px;flex-wrap:wrap">
           <button class="btn btn-g" onclick="printHistoriquePDF()">🖨️ Imprimer PDF</button>
           <button class="btn btn-o" onclick="printHistoriqueXLSX()">📊 Export Excel</button>
@@ -7130,8 +7135,19 @@ function printHistory() {
   win.document.write("<div class='kpi-grid'>");
   win.document.write("<div class='kpi'><div class='kpi-lbl'>Total Recettes</div><div class='kpi-val'>"+fmt(totREq)+"</div><div class='kpi-sub'>CDF équivalent</div></div>");
   win.document.write("<div class='kpi'><div class='kpi-lbl'>Total Dépenses</div><div class='kpi-val'>"+fmt(totDEq)+"</div><div class='kpi-sub'>CDF équivalent</div></div>");
-  win.document.write("<div class='kpi'><div class='kpi-lbl'>Solde Cumulé Final</div><div class='kpi-val' style='"+totNCls+"'>"+fmt(soldeCumul)+"</div><div class='kpi-sub'>CDF équivalent</div></div>");
-  win.document.write("<div class='kpi'><div class='kpi-lbl'>Taux de couverture</div><div class='kpi-val' style='"+couvCls+"'>"+couv+"%</div><div class='kpi-sub'>Dépenses / Recettes</div></div>");
+  win.document.write("<div class='kpi'><div class='kpi-lbl'>Solde de la p\u00e9riode</div><div class='kpi-val' style='"+totNCls+"'>"+fmt(soldeCumul)+"</div><div class='kpi-sub'>Recettes \u2212 D\u00e9penses (CDF \u00e9q.)</div></div>");
+  win.document.write("<div class='kpi'><div class='kpi-lbl'>Taux de couverture</div><div class='kpi-val' style='"+couvCls+"'>"+couv+"%</div><div class='kpi-sub'>D\u00e9penses / Recettes</div></div>");
+  win.document.write("</div>");
+  // Solde reporte a l'ouverture et solde final, par devise
+  var _ouv = _soldeOuverturePeriode(filtered);
+  var _pC = totRCDF - totDCDF, _pU = totRUSD - totDUSD;
+  var _fC = _ouv.cdf + _pC, _fU = _ouv.usd + _pU;
+  var _tf = tauxDe(filtered[filtered.length-1]);
+  win.document.write("<div class='kpi-grid'>");
+  win.document.write("<div class='kpi'><div class='kpi-lbl'>Solde report\u00e9 (ouverture)</div><div class='kpi-val'>"+fmt(_ouv.cdf)+"</div><div class='kpi-sub'>CDF + "+fmt(_ouv.usd)+" USD"+(_ouv.source==="reconstitue"?" \u2014 reconstitu\u00e9 ("+_ouv.dateSource+")":"")+"</div></div>");
+  win.document.write("<div class='kpi'><div class='kpi-lbl'>Solde p\u00e9riode par devise</div><div class='kpi-val' style='"+(_pC>=0?"color:#15803d":"color:#b91c1c")+"'>"+fmt(_pC)+"</div><div class='kpi-sub'>CDF + "+fmt(_pU)+" USD</div></div>");
+  win.document.write("<div class='kpi' style='background:#003F8E;border-color:#003F8E'><div class='kpi-lbl' style='color:#c5d8ed'>Solde final</div><div class='kpi-val' style='color:#fff'>"+fmt(_fC)+"</div><div class='kpi-sub' style='color:#c5d8ed'>CDF + "+fmt(_fU)+" USD</div></div>");
+  win.document.write("<div class='kpi'><div class='kpi-lbl'>Solde final \u00e9quivalent</div><div class='kpi-val'>"+fmt(_fC+_fU*_tf)+"</div><div class='kpi-sub'>CDF au taux "+_tf+" FC/$</div></div>");
   win.document.write("</div>");
 
   // Tableau détaillé
@@ -26367,25 +26383,45 @@ function getHistPlage(debut, fin) {
   });
 }
 
+// Options d'impression choisies dans le panneau Export (cases a cocher).
+// Absentes du DOM : comportement par defaut (lignes vides masquees, soldes affiches).
+function _optionsImpressionPlage() {
+  var eV = document.getElementById("print-masquer-vides");
+  var eS = document.getElementById("print-afficher-soldes");
+  return {
+    masquerVides:   eV ? !!eV.checked : true,
+    afficherSoldes: eS ? !!eS.checked : true
+  };
+}
+
+// Une seule date saisie = impression d'une journee : la date fin prend la date debut.
+function _completerFinPlage() {
+  var eD = document.getElementById("print-date-debut");
+  var eF = document.getElementById("print-date-fin");
+  if (eD && eF && eD.value && !eF.value) eF.value = eD.value;
+}
+
 function validerPlage() {
+  _completerFinPlage();
   var debut = (document.getElementById("print-date-debut")||{}).value;
   var fin   = (document.getElementById("print-date-fin")||{}).value;
   var info  = document.getElementById("print-plage-info");
-  if(!debut||!fin){ if(info) info.textContent="Sélectionnez une date début et une date fin."; return null; }
-  if(debut>fin){ if(info) info.textContent="La date début doit être avant la date fin."; return null; }
+  if(!debut||!fin){ if(info) info.textContent="S\u00E9lectionnez au moins une date (une seule date = une journ\u00E9e)."; return null; }
+  if(debut>fin){ if(info) info.textContent="La date d\u00E9but doit \u00EAtre avant la date fin."; return null; }
   var hist = getHistPlage(debut, fin);
-  if(hist.length===0){ if(info) info.textContent="Aucun enregistrement trouvé pour cette période."; return null; }
-  if(info) info.textContent=hist.length+" culte(s) trouvé(s) du "+debut+" au "+fin+".";
+  if(hist.length===0){ if(info) info.textContent="Aucun enregistrement trouv\u00E9 pour cette p\u00E9riode."; return null; }
+  if(info) info.textContent=hist.length+" culte(s) trouv\u00E9(s) du "+debut+" au "+fin+".";
   return {debut:debut, fin:fin, hist:hist};
 }
 
 function printHistoriquePDF() {
+  _completerFinPlage();
   var debut = (document.getElementById("print-date-debut")||{}).value;
   var fin   = (document.getElementById("print-date-fin")||{}).value;
   var info  = document.getElementById("print-plage-info");
-  if(!debut||!fin){ if(info) info.textContent="Sélectionnez une date début et une date fin."; return; }
-  if(debut>fin){ if(info) info.textContent="La date début doit être avant la date fin."; return; }
-  if(info) info.textContent="⏳ Chargement des données...";
+  if(!debut||!fin){ if(info) info.textContent="S\u00E9lectionnez au moins une date (une seule date = une journ\u00E9e)."; return; }
+  if(debut>fin){ if(info) info.textContent="La date d\u00E9but doit \u00EAtre avant la date fin."; return; }
+  if(info) info.textContent="\u23F3 Chargement des donn\u00E9es...";
 
   function doPDF(){
     var plage = validerPlage();
@@ -26402,13 +26438,14 @@ function printHistoriquePDF() {
 }
 
 function printHistoriqueXLSX() {
-  if(typeof XLSX === "undefined"){ showToast("SheetJS non chargé. Vérifiez votre connexion.","err"); return; }
+  if(typeof XLSX === "undefined"){ showToast("SheetJS non charg\u00E9. V\u00E9rifiez votre connexion.","err"); return; }
+  _completerFinPlage();
   var debut = (document.getElementById("print-date-debut")||{}).value;
   var fin   = (document.getElementById("print-date-fin")||{}).value;
   var info  = document.getElementById("print-plage-info");
-  if(!debut||!fin){ if(info) info.textContent="Sélectionnez une date début et une date fin."; return; }
-  if(debut>fin){ if(info) info.textContent="La date début doit être avant la date fin."; return; }
-  if(info) info.textContent="⏳ Chargement des données...";
+  if(!debut||!fin){ if(info) info.textContent="S\u00E9lectionnez au moins une date (une seule date = une journ\u00E9e)."; return; }
+  if(debut>fin){ if(info) info.textContent="La date d\u00E9but doit \u00EAtre avant la date fin."; return; }
+  if(info) info.textContent="\u23F3 Chargement des donn\u00E9es...";
 
   function doXLSX(){
     var plage = validerPlage();
@@ -26423,62 +26460,97 @@ function printHistoriqueXLSX() {
   }
 }
 
-// ---- CONSTRUCTION DES DONNÉES ----
-function buildHistData(hist) {
-  var t = getTaux();
-  var rows = []; // Pour Excel
-  var totRec=0, totDep=0;
+// Solde reporte a l'ouverture d'une periode : celui saisi sur le premier culte
+// de la periode. Si ses cases Reporte ont ete laissees vides, on reconstitue
+// le solde laisse par le culte precedent (meme logique que runValidation).
+function _soldeOuverturePeriode(hist) {
+  var res = { cdf:0, usd:0, source:"aucun", dateSource:"" };
+  if (!hist || !hist.length) return res;
+  var m = hist[0].meta || {};
+  var vC = (m.repCDF === undefined || m.repCDF === null) ? "" : String(m.repCDF);
+  var vU = (m.repUSD === undefined || m.repUSD === null) ? "" : String(m.repUSD);
+  if (vC !== "" || vU !== "") {
+    res.cdf = parseFloat(vC) || 0;
+    res.usd = parseFloat(vU) || 0;
+    res.source = "saisi";
+    res.dateSource = m.date || "";
+    return res;
+  }
+  var a = _reportAttendu(m.date || "");
+  if (a) {
+    res.cdf = a.cdf; res.usd = a.usd;
+    res.source = "reconstitue"; res.dateSource = a.date;
+  }
+  return res;
+}
+
+// ---- CONSTRUCTION DES DONN\u00C9ES ----
+// opts.masquerVides : n'inclure que les lignes portant un montant (CDF ou USD).
+// Sans option : toute ligne ayant un libelle ou un montant (ancien comportement).
+function buildHistData(hist, opts) {
+  opts = opts || {};
+  var masquer = !!opts.masquerVides;
+  var rows = [];
+  var totRec=0, totDep=0;                 // contre-valeur CDF, au taux de chaque culte
+  var totRCDF=0, totRUSD=0, totDCDF=0, totDUSD=0;
+
+  function garder(x){
+    var cdf=parseFloat(x.cdf)||0, usd=parseFloat(x.usd)||0;
+    if (masquer) return cdf!==0 || usd!==0;
+    return !!x.l || cdf!==0 || usd!==0;
+  }
 
   hist.forEach(function(h){
     var m = h.meta||{};
     var s = h.sums||{};
-    var taux = parseFloat(m.taux)||t;
+    var taux = tauxDe(h);
+    var rCDF=s.rCDF||0, rUSD=s.rUSD||0, dCDF=s.dCDF||0, dUSD=s.dUSD||0;
+    var nCDF = (s.nCDF!==undefined) ? s.nCDF : rCDF-dCDF;
+    var nUSD = (s.nUSD!==undefined) ? s.nUSD : rUSD-dUSD;
+    var repCDF = parseFloat(m.repCDF)||0, repUSD = parseFloat(m.repUSD)||0;
+    // Cases Reporte laissees vides : on reprend le solde laisse par le culte precedent
+    var repVide = (m.repCDF===undefined||m.repCDF===null||m.repCDF==="") && (m.repUSD===undefined||m.repUSD===null||m.repUSD==="");
+    if (repVide) {
+      var _att = _reportAttendu(m.date||"");
+      if (_att) { repCDF = _att.cdf; repUSD = _att.usd; } else { repVide = false; }
+    }
+    var rEq = rCDF + rUSD*taux, dEq = dCDF + dUSD*taux;
 
-    // En-tête du culte
     var culteInfo = {
-      date: m.date||"",
-      resp: m.resp||"",
-      effCF: m.effCF||0,
-      effCL: m.effCL||0,
-      taux: taux,
-      rCDF: s.rCDF||0,
-      dCDF: s.dCDF||0,
-      solde: (s.rCDF||0)-(s.dCDF||0)
+      date: m.date||"", resp: m.resp||"",
+      effCF: m.effCF||0, effCL: m.effCL||0, taux: taux,
+      rCDF: rCDF, rUSD: rUSD, dCDF: dCDF, dUSD: dUSD,
+      nCDF: nCDF, nUSD: nUSD,
+      repCDF: repCDF, repUSD: repUSD, repReconstitue: repVide,
+      finCDF: repCDF + nCDF, finUSD: repUSD + nUSD,
+      rEq: rEq, dEq: dEq,
+      solde: rEq - dEq
     };
-    totRec += s.rCDF||0;
-    totDep += s.dCDF||0;
+    totRec += rEq; totDep += dEq;
+    totRCDF += rCDF; totRUSD += rUSD; totDCDF += dCDF; totDUSD += dUSD;
 
-    // Lignes recettes non vides
     var recettes = [];
     ["cf","cl"].forEach(function(cat){
       (h[cat]||[]).forEach(function(r){
+        if(!garder(r)) return;
         var cdf=parseFloat(r.cdf)||0, usd=parseFloat(r.usd)||0;
-        if(!r.l&&cdf===0&&usd===0) return; // Exclure lignes vides
-        if(cdf>0||usd>0||r.l) recettes.push({
+        recettes.push({
           cat: cat==="cf"?"Culte Francophone":"Culte Lingalophone",
-          lib: r.l||"",
-          cdf: cdf,
-          usd: usd,
-          eqCDF: Math.round(cdf + usd*taux),
-          note: r.n||""
+          lib: r.l||"", cdf: cdf, usd: usd,
+          eqCDF: Math.round(cdf + usd*taux), note: r.n||""
         });
       });
     });
 
-    // Lignes dépenses non vides
     var depenses = [];
     ["cm","fr","co","ot"].forEach(function(cat){
       (h[cat]||[]).forEach(function(d){
+        if(!garder(d)) return;
         var cdf=parseFloat(d.cdf)||0, usd=parseFloat(d.usd)||0;
-        if(!d.l&&cdf===0&&usd===0) return; // Exclure lignes vides
-        if(cdf>0||usd>0||d.l) depenses.push({
-          cat: {cm:"Charges Ministérielles",fr:"Frais Fonctionnement",co:"Solidarité",ot:"Autres"}[cat]||cat,
-          cle: d.c||"",
-          lib: d.l||"",
-          cdf: cdf,
-          usd: usd,
-          eqCDF: Math.round(cdf + usd*taux),
-          note: d.n||""
+        depenses.push({
+          cat: {cm:"Charges Minist\u00E9rielles",fr:"Frais Fonctionnement",co:"Solidarit\u00E9",ot:"Autres"}[cat]||cat,
+          cle: d.c||"", lib: d.l||"", cdf: cdf, usd: usd,
+          eqCDF: Math.round(cdf + usd*taux), note: d.n||""
         });
       });
     });
@@ -26486,23 +26558,49 @@ function buildHistData(hist) {
     rows.push({culte:culteInfo, recettes:recettes, depenses:depenses});
   });
 
-  return {rows:rows, totRec:totRec, totDep:totDep, solde:totRec-totDep};
+  // Situation de tresorerie de la periode, par devise
+  var ouv = _soldeOuverturePeriode(hist);
+  var pCDF = totRCDF - totDCDF, pUSD = totRUSD - totDUSD;
+  var tauxFin = rows.length ? rows[rows.length-1].culte.taux : getTaux();
+  var finCDF = ouv.cdf + pCDF, finUSD = ouv.usd + pUSD;
+  // Controle de chainage : le report de chaque culte doit egaler le solde final du precedent
+  var ecart = null;
+  for (var k=1; k<rows.length; k++) {
+    var pc = rows[k-1].culte, cc = rows[k].culte;
+    var eC = cc.repCDF - pc.finCDF, eU = cc.repUSD - pc.finUSD;
+    if (Math.abs(eC) > 0.5 || Math.abs(eU) > 0.009) { ecart = { cdf:eC, usd:eU, date:cc.date, datePrec:pc.date }; break; }
+  }
+
+  return {
+    rows:rows, totRec:totRec, totDep:totDep, solde:totRec-totDep,
+    totRCDF:totRCDF, totRUSD:totRUSD, totDCDF:totDCDF, totDUSD:totDUSD,
+    periode:   { cdf:pCDF, usd:pUSD },
+    ouverture: ouv,
+    cloture:   { cdf:finCDF, usd:finUSD },
+    tauxFin:   tauxFin,
+    ecartReport: ecart
+  };
 }
+
+function _fmtUSD(v){ return (v<0?"-":"")+Math.abs(v).toFixed(2)+" $"; }
+function _clsSolde(v){ return v>=0 ? "color:#1e7d52" : "color:#c0392b"; }
 
 // ---- PDF (window inline) ----
 function _doPrintHistoriquePDF(plage) {
-  var data = buildHistData(plage.hist);
-  var t = getTaux();
+  var opts = _optionsImpressionPlage();
+  var data = buildHistData(plage.hist, opts);
+  var unJour = plage.debut === plage.fin;
+  var libPeriode = unJour ? "du "+plage.debut : "du "+plage.debut+" au "+plage.fin;
 
   var savedLogo="", savedTitle="", savedSub="";
   try {
     savedLogo  = getSceau();
-    savedTitle = localStorage.getItem("ecc_app_title")||"ECC / 13ème CBFC — Kingasani 2";
+    savedTitle = localStorage.getItem("ecc_app_title")||"ECC / 13\u00E8me CBFC \u2014 Kingasani 2";
     savedSub   = localStorage.getItem("ecc_app_sub")||"Finances et Membres";
   } catch(e){}
 
   var html = "<!DOCTYPE html><html><head><meta charset='UTF-8'>";
-  html += "<title>Historique Finances "+plage.debut+" au "+plage.fin+"</title>";
+  html += "<title>Historique Finances "+plage.debut+(unJour?"":" au "+plage.fin)+"</title>";
   html += "<style>";
   html += "body{font-family:Arial,sans-serif;font-size:10px;color:#1a1a1a;margin:0;padding:12mm}";
   html += ".print-header{display:flex;align-items:center;gap:14px;padding-bottom:10px;border-bottom:2px solid #003F8E;margin-bottom:12px}";
@@ -26511,46 +26609,61 @@ function _doPrintHistoriquePDF(plage) {
   html += ".print-org{flex:1}.print-org h1{margin:0;font-size:14px;color:#003F8E}.print-org p{margin:2px 0;font-size:9px;color:#6b88a4}";
   html += ".print-date{text-align:right;font-size:8px;color:#6b88a4;white-space:nowrap}";
   html += ".print-sub{font-weight:700;color:#003F8E!important;font-size:10px!important;margin-top:4px!important}";
-  html += ".sub{font-size:9px;color:#6b88a4;margin-bottom:12px}";
   html += ".culte-hdr{background:#003F8E;color:#fff;padding:7px 10px;border-radius:4px 4px 0 0;margin-top:14px;display:flex;justify-content:space-between}";
   html += ".culte-hdr .d{font-weight:700;font-size:11px}.culte-hdr .r{font-size:9px;opacity:.8}";
-  html += ".culte-meta{background:#eef4fb;padding:5px 10px;display:flex;gap:20px;font-size:9px;color:#003F8E;border-bottom:1px solid #c5d8ed}";
+  html += ".culte-meta{background:#eef4fb;padding:5px 10px;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:9px;color:#003F8E;border-bottom:1px solid #c5d8ed}";
   html += "table{width:100%;border-collapse:collapse;margin-bottom:4px}";
   html += "th{background:#f0f4f8;padding:4px 7px;text-align:left;font-size:9px;color:#003F8E;border-bottom:1px solid #c5d8ed}";
   html += "td{padding:3px 7px;border-bottom:1px solid #f0f4f8;font-size:9px}";
   html += ".cat-lbl{background:#f8fafd;padding:4px 7px;font-weight:700;font-size:9px;color:#6b88a4;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid #e5eaf0}";
   html += ".tot-row{background:#f0f4f8;font-weight:700}";
   html += ".rec{color:#1e7d52}.dep{color:#c0392b}.num{font-family:monospace;text-align:right}";
+  html += ".vide{padding:6px 10px;font-size:9px;color:#9ca3af;font-style:italic}";
+  html += ".tres{margin-top:18px;page-break-inside:avoid}";
+  html += ".tres h2{font-size:11px;color:#003F8E;text-transform:uppercase;letter-spacing:.05em;margin:0 0 6px}";
+  html += ".tres table th{background:#003F8E;color:#fff}";
+  html += ".tres td{font-size:10px;padding:5px 8px;border-bottom:1px solid #e5eaf0}";
+  html += ".tres .rep td{background:#f8fafd}.tres .per td{background:#eef4fb;font-weight:700}";
+  html += ".tres .fin td{background:#003F8E;color:#fff;font-weight:800;font-size:11px}";
+  html += ".note{font-size:8.5px;color:#6b88a4;margin-top:5px}";
+  html += ".alerte{font-size:9px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:4px;padding:5px 8px;margin-top:6px}";
   html += ".summary{background:#003F8E;color:#fff;padding:10px 14px;border-radius:6px;margin-top:18px;display:flex;gap:30px}";
   html += ".summary .kk{text-align:center}.summary .kk .l{font-size:8px;opacity:.7;text-transform:uppercase}.summary .kk .v{font-size:13px;font-weight:700;font-family:monospace}";
   html += "@media print{body{padding:8mm}.no-print{display:none}@page{margin:10mm}}";
   html += "</style></head><body>";
 
-  // En-tête avec logo
   html += "<div class='print-header'>";
   if(savedLogo) html += "<img src='"+savedLogo+"' class='print-logo'>";
-  else html += "<div class='print-logo-ph'>✝</div>";
+  else html += "<div class='print-logo-ph'>\u271D</div>";
   html += "<div class='print-org'><h1>"+escH(savedTitle)+"</h1><p>"+escH(savedSub)+"</p>";
-  html += "<p class='print-sub'>Historique des transactions — du "+plage.debut+" au "+plage.fin+"</p></div>";
-  html += "<div class='print-date'>Imprimé le<br><strong>"+new Date().toLocaleDateString("fr-FR",{day:"2-digit",month:"long",year:"numeric"})+"</strong></div>";
+  html += "<p class='print-sub'>"+(unJour?"Rapport financier de la journ\u00E9e ":"Historique des transactions ")+libPeriode+"</p></div>";
+  html += "<div class='print-date'>Imprim\u00E9 le<br><strong>"+new Date().toLocaleDateString("fr-FR",{day:"2-digit",month:"long",year:"numeric"})+"</strong></div>";
   html += "</div>";
 
-  // Par culte
   data.rows.forEach(function(row){
     var c = row.culte;
-    html += "<div class='culte-hdr'><span class='d'>📅 "+c.date+"</span><span class='r'>Resp: "+escH(c.resp)+" &nbsp;|&nbsp; CF:"+c.effCF+" CL:"+c.effCL+" &nbsp;|&nbsp; Taux: "+c.taux+" FC/$</span></div>";
-    html += "<div class='culte-meta'><span>Recettes : <strong class='rec'>"+fmt(Math.round(c.rCDF))+" FC</strong></span><span>Dépenses : <strong class='dep'>"+fmt(Math.round(c.dCDF))+" FC</strong></span><span>Solde : <strong style='color:"+(c.solde>=0?"#1e7d52":"#c0392b")+"'>"+fmt(Math.round(c.solde))+" FC</strong></span></div>";
+    html += "<div class='culte-hdr'><span class='d'>\uD83D\uDCC5 "+c.date+"</span><span class='r'>Resp: "+escH(c.resp)+" &nbsp;|&nbsp; CF:"+c.effCF+" CL:"+c.effCL+" &nbsp;|&nbsp; Taux: "+c.taux+" FC/$</span></div>";
+    html += "<div class='culte-meta'>";
+    if (opts.afficherSoldes) html += "<span>Report\u00E9 : <strong>"+fmt(c.repCDF)+" FC"+(c.repUSD?" / "+_fmtUSD(c.repUSD):"")+"</strong>"+(c.repReconstitue?" <em style='color:#6b88a4'>(non saisi, repris du culte pr\u00e9c\u00e9dent)</em>":"")+"</span>";
+    html += "<span>Recettes : <strong class='rec'>"+fmt(c.rCDF)+" FC"+(c.rUSD?" / "+_fmtUSD(c.rUSD):"")+"</strong></span>";
+    html += "<span>D\u00E9penses : <strong class='dep'>"+fmt(c.dCDF)+" FC"+(c.dUSD?" / "+_fmtUSD(c.dUSD):"")+"</strong></span>";
+    html += "<span>Solde du jour : <strong style='"+_clsSolde(c.solde)+"'>"+fmt(c.nCDF)+" FC"+(c.nUSD?" / "+_fmtUSD(c.nUSD):"")+"</strong></span>";
+    if (opts.afficherSoldes) html += "<span>Solde final : <strong style='"+_clsSolde(c.finCDF+c.finUSD*c.taux)+"'>"+fmt(c.finCDF)+" FC / "+_fmtUSD(c.finUSD)+"</strong></span>";
+    html += "</div>";
 
-    // Recettes
+    if(row.recettes.length===0 && row.depenses.length===0){
+      html += "<div class='vide'>Aucun mouvement renseign\u00E9 pour ce culte.</div>";
+    }
+
     if(row.recettes.length>0){
       html += "<div class='cat-lbl'>Recettes</div>";
-      html += "<table><thead><tr><th>Catégorie</th><th>Libellé</th><th class='num'>CDF</th><th class='num'>USD</th><th class='num'>Equiv. CDF</th><th>Note</th></tr></thead><tbody>";
+      html += "<table><thead><tr><th>Cat\u00E9gorie</th><th>Libell\u00E9</th><th class='num'>CDF</th><th class='num'>USD</th><th class='num'>Equiv. CDF</th><th>Note</th></tr></thead><tbody>";
       var totR=0;
       row.recettes.forEach(function(r){
         totR+=r.eqCDF;
         html += "<tr><td>"+escH(r.cat)+"</td><td>"+escH(r.lib)+"</td>";
-        html += "<td class='num rec'>"+(r.cdf>0?fmt(r.cdf):"—")+"</td>";
-        html += "<td class='num rec'>"+(r.usd>0?r.usd.toFixed(2)+" $":"—")+"</td>";
+        html += "<td class='num rec'>"+(r.cdf?fmt(r.cdf):"\u2014")+"</td>";
+        html += "<td class='num rec'>"+(r.usd?_fmtUSD(r.usd):"\u2014")+"</td>";
         html += "<td class='num rec'>"+fmt(r.eqCDF)+"</td>";
         html += "<td style='color:#6b88a4'>"+escH(r.note)+"</td></tr>";
       });
@@ -26558,36 +26671,62 @@ function _doPrintHistoriquePDF(plage) {
       html += "</tbody></table>";
     }
 
-    // Dépenses
     if(row.depenses.length>0){
-      html += "<div class='cat-lbl' style='border-top:1px solid #e5eaf0'>Dépenses</div>";
-      html += "<table><thead><tr><th>Catégorie</th><th>Clé</th><th>Libellé</th><th class='num'>CDF</th><th class='num'>USD</th><th class='num'>Equiv. CDF</th><th>Note</th></tr></thead><tbody>";
+      html += "<div class='cat-lbl' style='border-top:1px solid #e5eaf0'>D\u00E9penses</div>";
+      html += "<table><thead><tr><th>Cat\u00E9gorie</th><th>Cl\u00E9</th><th>Libell\u00E9</th><th class='num'>CDF</th><th class='num'>USD</th><th class='num'>Equiv. CDF</th><th>Note</th></tr></thead><tbody>";
       var totD=0;
       row.depenses.forEach(function(d){
         totD+=d.eqCDF;
         html += "<tr><td>"+escH(d.cat)+"</td><td>"+escH(d.cle)+"</td><td>"+escH(d.lib)+"</td>";
-        html += "<td class='num dep'>"+(d.cdf>0?fmt(d.cdf):"—")+"</td>";
-        html += "<td class='num dep'>"+(d.usd>0?d.usd.toFixed(2)+" $":"—")+"</td>";
+        html += "<td class='num dep'>"+(d.cdf?fmt(d.cdf):"\u2014")+"</td>";
+        html += "<td class='num dep'>"+(d.usd?_fmtUSD(d.usd):"\u2014")+"</td>";
         html += "<td class='num dep'>"+fmt(d.eqCDF)+"</td>";
         html += "<td style='color:#6b88a4'>"+escH(d.note)+"</td></tr>";
       });
-      html += "<tr class='tot-row'><td colspan='5'>TOTAL DÉPENSES</td><td class='num dep'>"+fmt(totD)+"</td><td></td></tr>";
+      html += "<tr class='tot-row'><td colspan='5'>TOTAL D\u00C9PENSES</td><td class='num dep'>"+fmt(totD)+"</td><td></td></tr>";
       html += "</tbody></table>";
     }
   });
 
-  // Récapitulatif global
-  html += "<div class='summary'>";
-  html += "<div class='kk'><div class='l'>Total Recettes</div><div class='v rec'>"+fmt(Math.round(data.totRec))+" FC</div></div>";
-  html += "<div class='kk'><div class='l'>Total Dépenses</div><div class='v dep'>"+fmt(Math.round(data.totDep))+" FC</div></div>";
-  html += "<div class='kk'><div class='l'>Solde Net</div><div class='v' style='color:"+(data.solde>=0?"#86efac":"#fca5a5")+"'>"+fmt(Math.round(data.solde))+" FC</div></div>";
-  html += "<div class='kk'><div class='l'>Nb cultes</div><div class='v'>"+data.rows.length+"</div></div>";
-  html += "</div>";
+  if (opts.afficherSoldes) {
+    // Situation de tresorerie : contre-valeur au taux du dernier culte, pour que
+    // reporte + periode = final tombe juste sur la colonne Equiv. CDF.
+    var tf = data.tauxFin;
+    var o = data.ouverture, p = data.periode, f = data.cloture;
+    function ligne(cls, lib, cdf, usd){
+      return "<tr class='"+cls+"'><td>"+lib+"</td><td class='num'>"+fmt(cdf)+"</td><td class='num'>"+_fmtUSD(usd)+"</td><td class='num'>"+fmt(cdf+usd*tf)+"</td></tr>";
+    }
+    html += "<div class='tres'><h2>Situation de tr\u00E9sorerie \u2014 "+libPeriode+"</h2>";
+    html += "<table><thead><tr><th>Rubrique</th><th class='num'>CDF</th><th class='num'>USD</th><th class='num'>Equiv. CDF</th></tr></thead><tbody>";
+    html += ligne("rep", "Solde report\u00E9 (ouverture au "+plage.debut+")", o.cdf, o.usd);
+    html += ligne("", "+ Recettes de la p\u00E9riode", data.totRCDF, data.totRUSD);
+    html += ligne("", "\u2212 D\u00E9penses de la p\u00E9riode", data.totDCDF, data.totDUSD);
+    html += ligne("per", "= Solde de la p\u00E9riode", p.cdf, p.usd);
+    html += ligne("fin", "Solde final (report\u00E9 + p\u00E9riode)", f.cdf, f.usd);
+    html += "</tbody></table>";
+    html += "<div class='note'>Equiv. CDF au taux de "+tf+" FC/$ (dernier culte de la p\u00E9riode). Les montants par culte ci-dessus sont convertis au taux de chaque culte.";
+    if (o.source==="reconstitue") html += " Solde report\u00E9 non saisi sur le culte du "+plage.debut+" : reconstitu\u00E9 depuis le solde final du culte du "+o.dateSource+".";
+    if (o.source==="aucun") html += " Aucun solde report\u00E9 trouv\u00E9 : ouverture \u00E0 z\u00E9ro.";
+    html += "</div>";
+    if (data.ecartReport) {
+      html += "<div class='alerte'>\u26A0 \u00C9cart de cha\u00eenage des reports : le report saisi le "+data.ecartReport.date
+        + " diff\u00e8re du solde final du culte du "+data.ecartReport.datePrec+" de "
+        + fmt(data.ecartReport.cdf)+" FC / "+_fmtUSD(data.ecartReport.usd)
+        + ". Le solde final ci-dessus est calcul\u00e9 depuis l'ouverture ; v\u00e9rifiez ce report.</div>";
+    }
+    html += "</div>";
+  } else {
+    html += "<div class='summary'>";
+    html += "<div class='kk'><div class='l'>Total Recettes</div><div class='v rec'>"+fmt(Math.round(data.totRec))+" FC</div></div>";
+    html += "<div class='kk'><div class='l'>Total D\u00E9penses</div><div class='v dep'>"+fmt(Math.round(data.totDep))+" FC</div></div>";
+    html += "<div class='kk'><div class='l'>Solde Net</div><div class='v' style='color:"+(data.solde>=0?"#86efac":"#fca5a5")+"'>"+fmt(Math.round(data.solde))+" FC</div></div>";
+    html += "<div class='kk'><div class='l'>Nb cultes</div><div class='v'>"+data.rows.length+"</div></div>";
+    html += "</div>";
+  }
 
-  html += "<div class='no-print' style='margin-top:16px;text-align:center'><button onclick='window.print()' style='background:#003F8E;color:#fff;border:none;border-radius:7px;padding:8px 20px;font-size:11px;font-weight:700;cursor:pointer'>🖨️ Imprimer / Enregistrer PDF</button></div>";
+  html += "<div class='no-print' style='margin-top:16px;text-align:center'><button onclick='window.print()' style='background:#003F8E;color:#fff;border:none;border-radius:7px;padding:8px 20px;font-size:11px;font-weight:700;cursor:pointer'>\uD83D\uDDA8\uFE0F Imprimer / Enregistrer PDF</button></div>";
   html += "</body></html>";
 
-  // Afficher inline
   var cont = document.getElementById("print-plage-result");
   if(!cont){
     cont = document.createElement("div");
@@ -26596,11 +26735,10 @@ function _doPrintHistoriquePDF(plage) {
     var zone = document.getElementById("print-plage-info");
     if(zone && zone.parentNode) zone.parentNode.appendChild(cont);
   }
-  // Ouvrir dans un iframe inline pour imprimer sans popup
   cont.innerHTML = "<div style='border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-top:8px'>"
     +"<div style='background:#003F8E;color:#fff;padding:8px 12px;display:flex;justify-content:space-between;align-items:center'>"
-    +"<span style='font-size:.75rem;font-weight:700'>📄 Aperçu — "+plage.debut+" au "+plage.fin+"</span>"
-    +"<button onclick='imprimerPlage()' style='background:#e8c97e;color:#003F8E;border:none;border-radius:5px;padding:5px 12px;font-weight:700;cursor:pointer;font-size:.72rem'>🖨️ Imprimer</button>"
+    +"<span style='font-size:.75rem;font-weight:700'>\uD83D\uDCC4 Aper\u00E7u \u2014 "+libPeriode+"</span>"
+    +"<button onclick='imprimerPlage()' style='background:#e8c97e;color:#003F8E;border:none;border-radius:5px;padding:5px 12px;font-weight:700;cursor:pointer;font-size:.72rem'>\uD83D\uDDA8\uFE0F Imprimer</button>"
     +"</div>"
     +"<iframe id='print-iframe' srcdoc=\"\" style='width:100%;height:500px;border:none'></iframe>"
     +"</div>";
@@ -26608,7 +26746,6 @@ function _doPrintHistoriquePDF(plage) {
   var iframe = document.getElementById("print-iframe");
   if(iframe) {
     iframe.srcdoc = html;
-    // Stocker le HTML pour l'impression
     window._printHTML = html;
   }
 }
@@ -26625,72 +26762,78 @@ function imprimerPlage() {
 
 // ---- EXCEL ----
 function _doExportHistoriqueXLSX(plage) {
-  if(typeof XLSX === "undefined"){ showToast("SheetJS non chargé. Vérifiez votre connexion.","err"); return; }
-  var data = buildHistData(plage.hist);
-  var t = getTaux();
+  if(typeof XLSX === "undefined"){ showToast("SheetJS non charg\u00E9. V\u00E9rifiez votre connexion.","err"); return; }
+  var opts = _optionsImpressionPlage();
+  var data = buildHistData(plage.hist, opts);
+  var o = data.ouverture, p = data.periode, f = data.cloture;
 
   var wb = XLSX.utils.book_new();
 
-  // Feuille 1 : Récapitulatif
   var recap = [
-    ["HISTORIQUE DES TRANSACTIONS — FINANCES"],
-    ["Période :", plage.debut+" au "+plage.fin],
-    ["Généré le :", new Date().toLocaleDateString("fr-FR")],
+    ["HISTORIQUE DES TRANSACTIONS \u2014 FINANCES"],
+    ["P\u00E9riode :", plage.debut+" au "+plage.fin],
+    ["G\u00E9n\u00E9r\u00E9 le :", new Date().toLocaleDateString("fr-FR")],
     ["Nb cultes :", data.rows.length],
     [],
-    ["RÉCAPITULATIF GLOBAL"],
-    ["Total Recettes (FC)", data.totRec],
-    ["Total Dépenses (FC)", data.totDep],
-    ["Solde Net (FC)", data.solde],
+    ["R\u00C9CAPITULATIF GLOBAL (contre-valeur au taux de chaque culte)"],
+    ["Total Recettes (FC)", Math.round(data.totRec)],
+    ["Total D\u00E9penses (FC)", Math.round(data.totDep)],
+    ["Solde Net (FC)", Math.round(data.solde)],
     []
   ];
+  if (opts.afficherSoldes) {
+    recap.push(["SITUATION DE TR\u00C9SORERIE", "CDF", "USD", "Equiv. CDF (taux "+data.tauxFin+")"]);
+    recap.push(["Solde report\u00E9 (ouverture)", o.cdf, o.usd, Math.round(o.cdf+o.usd*data.tauxFin)]);
+    recap.push(["Recettes de la p\u00E9riode", data.totRCDF, data.totRUSD, Math.round(data.totRCDF+data.totRUSD*data.tauxFin)]);
+    recap.push(["D\u00E9penses de la p\u00E9riode", data.totDCDF, data.totDUSD, Math.round(data.totDCDF+data.totDUSD*data.tauxFin)]);
+    recap.push(["Solde de la p\u00E9riode", p.cdf, p.usd, Math.round(p.cdf+p.usd*data.tauxFin)]);
+    recap.push(["Solde final", f.cdf, f.usd, Math.round(f.cdf+f.usd*data.tauxFin)]);
+    if (o.source==="reconstitue") recap.push(["Note :", "Solde report\u00E9 reconstitu\u00E9 depuis le culte du "+o.dateSource]);
+    if (data.ecartReport) recap.push(["Alerte :", "\u00C9cart de cha\u00EEnage des reports au "+data.ecartReport.date+" : "+Math.round(data.ecartReport.cdf)+" FC / "+data.ecartReport.usd.toFixed(2)+" $"]);
+  }
   var ws0 = XLSX.utils.aoa_to_sheet(recap);
-  XLSX.utils.book_append_sheet(wb, ws0, "Récapitulatif");
+  XLSX.utils.book_append_sheet(wb, ws0, "R\u00E9capitulatif");
 
-  // Feuille 2 : Recettes détail
-  var recRows = [["Date","Responsable","Taux","Catégorie","Libellé","CDF","USD","Equiv. CDF","Note"]];
+  var recRows = [["Date","Responsable","Taux","Cat\u00E9gorie","Libell\u00E9","CDF","USD","Equiv. CDF","Note"]];
   data.rows.forEach(function(row){
     var c=row.culte;
     row.recettes.forEach(function(r){
       recRows.push([c.date,c.resp,c.taux,r.cat,r.lib,r.cdf,r.usd,r.eqCDF,r.note]);
     });
-    if(row.recettes.length) recRows.push(["","","","","TOTAL CULTE "+c.date,"","",Math.round(c.rCDF),""]);
+    if(row.recettes.length) recRows.push(["","","","","TOTAL CULTE "+c.date,c.rCDF,c.rUSD,Math.round(c.rEq),""]);
   });
   recRows.push([]);
-  recRows.push(["","","","","TOTAL GÉNÉRAL","","",Math.round(data.totRec),""]);
+  recRows.push(["","","","","TOTAL G\u00C9N\u00C9RAL",data.totRCDF,data.totRUSD,Math.round(data.totRec),""]);
   var ws1 = XLSX.utils.aoa_to_sheet(recRows);
   XLSX.utils.book_append_sheet(wb, ws1, "Recettes");
 
-  // Feuille 3 : Dépenses détail
-  var depRows = [["Date","Responsable","Taux","Catégorie","Clé","Libellé","CDF","USD","Equiv. CDF","Note"]];
+  var depRows = [["Date","Responsable","Taux","Cat\u00E9gorie","Cl\u00E9","Libell\u00E9","CDF","USD","Equiv. CDF","Note"]];
   data.rows.forEach(function(row){
     var c=row.culte;
     row.depenses.forEach(function(d){
       depRows.push([c.date,c.resp,c.taux,d.cat,d.cle,d.lib,d.cdf,d.usd,d.eqCDF,d.note]);
     });
-    if(row.depenses.length) depRows.push(["","","","","","TOTAL CULTE "+c.date,"","",Math.round(c.dCDF),""]);
+    if(row.depenses.length) depRows.push(["","","","","","TOTAL CULTE "+c.date,c.dCDF,c.dUSD,Math.round(c.dEq),""]);
   });
   depRows.push([]);
-  depRows.push(["","","","","","TOTAL GÉNÉRAL","","",Math.round(data.totDep),""]);
+  depRows.push(["","","","","","TOTAL G\u00C9N\u00C9RAL",data.totDCDF,data.totDUSD,Math.round(data.totDep),""]);
   var ws2 = XLSX.utils.aoa_to_sheet(depRows);
-  XLSX.utils.book_append_sheet(wb, ws2, "Dépenses");
+  XLSX.utils.book_append_sheet(wb, ws2, "D\u00E9penses");
 
-  // Feuille 4 : Vue consolidée par culte
-  var consRows = [["Date","Responsable","Eff. CF","Eff. CL","Taux","Recettes FC","Dépenses FC","Solde FC"]];
+  var consRows = [["Date","Responsable","Eff. CF","Eff. CL","Taux","Report\u00E9 CDF","Report\u00E9 USD","Recettes CDF","Recettes USD","D\u00E9penses CDF","D\u00E9penses USD","Solde jour CDF","Solde jour USD","Solde final CDF","Solde final USD"]];
   data.rows.forEach(function(row){
     var c=row.culte;
-    consRows.push([c.date,c.resp,c.effCF,c.effCL,c.taux,Math.round(c.rCDF),Math.round(c.dCDF),Math.round(c.solde)]);
+    consRows.push([c.date,c.resp,c.effCF,c.effCL,c.taux,c.repCDF,c.repUSD,c.rCDF,c.rUSD,c.dCDF,c.dUSD,c.nCDF,c.nUSD,c.finCDF,c.finUSD]);
   });
   consRows.push([]);
-  consRows.push(["TOTAL","","","","",Math.round(data.totRec),Math.round(data.totDep),Math.round(data.solde)]);
+  consRows.push(["TOTAL","","","","",o.cdf,o.usd,data.totRCDF,data.totRUSD,data.totDCDF,data.totDUSD,p.cdf,p.usd,f.cdf,f.usd]);
   var ws3 = XLSX.utils.aoa_to_sheet(consRows);
-  XLSX.utils.book_append_sheet(wb, ws3, "Vue consolidée");
+  XLSX.utils.book_append_sheet(wb, ws3, "Vue consolid\u00E9e");
 
-  // Télécharger
-  var fname = "Finances_"+plage.debut+"_au_"+plage.fin+".xlsx";
+  var fname = "Finances_"+plage.debut+(plage.debut===plage.fin?"":"_au_"+plage.fin)+".xlsx";
   XLSX.writeFile(wb, fname);
-  showToast("Excel généré : "+fname,"ok");
-  logAudit("EXPORT","Finances","Excel "+plage.debut+" → "+plage.fin);
+  showToast("Excel g\u00E9n\u00E9r\u00E9 : "+fname,"ok");
+  logAudit("EXPORT","Finances","Excel "+plage.debut+" \u2192 "+plage.fin);
 }
 
 
